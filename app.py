@@ -66,6 +66,25 @@ def calculate_gwa(df):
 
     return df, df_sem, overall_gwa
 
+def honor_status(gwa):
+    if pd.isna(gwa): return "Not yet available"
+    if gwa <= 1.20: return "Summa Cum Laude Standing"
+    if gwa <= 1.45: return "Magna Cum Laude Standing"
+    if gwa <= 1.75: return "Cum Laude Standing"
+    return "Good Standing"
+
+def what_if_gwa(df, added):
+    # Adds hypothetical courses to the counted ones without changing the real data
+    units = pd.to_numeric(added['Units'], errors='coerce')
+    grade = pd.to_numeric(added['Grade'], errors='coerce')
+    is_pe_nstp = added['Course'].fillna('').str.strip().str.contains(EXCLUDED_COURSES, case=False, regex=True)
+    use = units.gt(0) & grade.notna() & ~is_pe_nstp
+    real = df[df['Is_Included']]
+    total_units = real['Units_Calc'].sum() + units[use].sum()
+    weighted = real['Weighted_Grade'].sum() + (units[use] * grade[use]).sum()
+    gwa = weighted / total_units if total_units > 0 else float('nan')
+    return gwa, int(use.sum()), int(is_pe_nstp.sum())
+
 # --- 2. THE USER INTERFACE ---
 st.set_page_config(page_title="UPMin Grade Calculator", layout="wide")
 
@@ -103,13 +122,34 @@ if uploaded_file is not None:
             # Sidebar, which can be hidden with the switch
             if not st.toggle("Hide student profile sidebar"):
                 with st.sidebar:
-                    st.header("Student Profile")
-                    if info:
-                        st.text(f"Name: {info.get('Name', 'N/A')}")
-                        st.text(f"Student #: {info.get('Student Number', 'N/A')}")
-                        st.text(f"Program: {info.get('Program', 'N/A')}")
+                    st.header("🎓 Student Profile")
+                    with st.container(border=True):
+                        st.caption("Name")
+                        st.text(info.get('Name', 'N/A'))
+                        st.caption("Student number")
+                        st.text(info.get('Student Number', 'N/A'))
+                        st.caption("Degree Program")
+                        st.text(f"{info.get('Program', 'N/A')}")
+
+                    st.subheader("At a glance")
+                    graded_terms = sem_df.dropna(subset=['GWA'])
+                    st.markdown(f"**Terms with grades:** {len(graded_terms)}")
+                    st.markdown(f"**Courses counted:** {int(processed_df['Is_Included'].sum())}")
+                    if not graded_terms.empty:
+                        best = graded_terms.loc[graded_terms['GWA'].idxmin()]
+                        st.markdown(f"**Best term:** {best['Term']}, {best['GWA']:.4f}")
+
+                    st.subheader("Jump to")
+                    st.markdown(
+                        "- [GWA trajectory](#gwa-trajectory)\n"
+                        "- [Grade history](#grade-history)\n"
+                        "- [Course breakdown](#course-breakdown)\n"
+                        "- [What-if GWA](#what-if-gwa)"
+                    )
+
                     st.divider()
-                    st.write("Developed with Streamlit")
+                    st.caption("The app's code does not save your uploaded file.")
+                    st.caption("[View the source on GitHub](https://github.com/franzSazon/csrs_gradesVisualizer)")
 
             # Metrics
             col1, col2, col3 = st.columns(3)
@@ -119,11 +159,7 @@ if uploaded_file is not None:
                 total_units = processed_df[processed_df['Is_Included']]['Units_Calc'].sum()
                 st.metric(label="Total Academic Units", value=f"{total_units}")
             with col3:
-                if pd.isna(overall_gwa): status = "Not yet available"
-                elif overall_gwa <= 1.20: status = "Summa Cum Laude Standing"
-                elif overall_gwa <= 1.45: status = "Magna Cum Laude Standing"
-                elif overall_gwa <= 1.75: status = "Cum Laude Standing"
-                else: status = "Good Standing"
+                status = honor_status(overall_gwa)
                 
                 # Added the 'help' parameter (supports clean Markdown!)
                 st.metric(
@@ -140,7 +176,7 @@ if uploaded_file is not None:
             st.divider()
 
             # --- IMPROVED CHART SECTION ---
-            st.subheader("📈 GWA Trajectory")
+            st.subheader("📈 GWA Trajectory", anchor="gwa-trajectory")
             
             # We use Altair here for full control over axes
             # 1. We inverse the Y axis (scale domain) so 1.0 is at the 'top' conceptually? 
@@ -173,12 +209,12 @@ if uploaded_file is not None:
                 st.dataframe(sem_df[['Term', 'GWA', 'Units']].style.format({"GWA": "{:.4f}"}, na_rep="No grades yet"), hide_index=True)
 
             with col_right:
-                st.subheader("Full Grade History")
+                st.subheader("Full Grade History", anchor="grade-history")
                 display_cols = ['Course', 'Grade', 'Units', 'Year', 'Semester']
                 st.dataframe(processed_df[display_cols], hide_index=True, width='stretch')
 
             st.divider()
-            st.subheader("📅 Course Breakdown by Term")
+            st.subheader("📅 Course Breakdown by Term", anchor="course-breakdown")
             st.markdown("Expand each semester to see the specific subjects and your term GWA.")
             st.info("Highlighted rows are not counted in the GWA. As well as courses without a numeric grade (INC, DRP or etc.)")
 
@@ -213,6 +249,47 @@ if uploaded_file is not None:
                         hide_index=True, 
                         width='stretch'
                     )
+
+            st.divider()
+            st.subheader("❓ What-if GWA", anchor="what-if-gwa")
+            st.markdown("Add courses you want, with their units and its respective grade. This does not change your actual GWA above.")
+
+            added = st.data_editor(
+                pd.DataFrame({
+                    'Course': pd.Series(dtype='str'),
+                    'Units': pd.Series(dtype='float'),
+                    'Grade': pd.Series(dtype='str'),
+                }),
+                num_rows="dynamic",
+                hide_index=True,
+                width='stretch',
+                column_config={
+                    'Course': st.column_config.TextColumn("Course code"),
+                    'Units': st.column_config.NumberColumn("Units", min_value=1, max_value=12, step=1),
+                    'Grade': st.column_config.SelectboxColumn(
+                        "Expected grade",
+                        options=["1.00", "1.25", "1.50", "1.75", "2.00", "2.25", "2.50", "2.75", "3.00", "4.00", "5.00"]
+                    ),
+                },
+                key=f"what_if_{uploaded_file.name}"
+            )
+
+            projected, counted, skipped = what_if_gwa(processed_df, added)
+            if skipped:
+                st.caption("PE and NSTP courses are not counted in the GWA.")
+            if counted:
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    st.metric(
+                        label="What-if GWA",
+                        value=f"{projected:.4f}",
+                        delta=None if pd.isna(overall_gwa) else f"{projected - overall_gwa:+.4f}",
+                        delta_color="inverse"  # a lower GWA is better
+                    )
+                with col_b:
+                    st.metric(label="What-if status", value=honor_status(projected))
+            else:
+                st.caption("Fill in the units and expected grade of a course to see the result.")
 
     except Exception as e:
 

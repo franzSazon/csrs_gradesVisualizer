@@ -18,6 +18,7 @@ A web app for UPMin students that computes your GWA from your saved CSRS grades 
 - Honor standing based on your GWA
 - A chart of your GWA per term
 - A summary table per term and your full grade history
+- A what-if section where you add expected courses and grades to see how your GWA would change
 
 ## How the GWA is computed
 
