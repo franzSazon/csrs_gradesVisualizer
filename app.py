@@ -32,7 +32,7 @@ def parse_csrs_file(uploaded_file):
 def calculate_gwa(df):
     df['Units_Calc'] = pd.to_numeric(df['Units'], errors='coerce')
     df['Grade_Calc'] = pd.to_numeric(df['Grade'], errors='coerce')
-    df['Is_Included'] = ~df['Course'].str.contains(r'^(PE|NSTP)', case=False, regex=True) & df['Grade_Calc'].notna()
+    df['Is_Included'] = ~df['Course'].str.contains(r'^(?:PE|NSTP)(?![A-Za-z])', case=False, regex=True) & df['Grade_Calc'].notna()
     df['Weighted_Grade'] = df['Grade_Calc'] * df['Units_Calc']
 
     sem_groups = df.groupby(['Year', 'Semester'], sort=False)
@@ -41,7 +41,7 @@ def calculate_gwa(df):
         valid = group[group['Is_Included']]
         total_units = valid['Units_Calc'].sum()
         weighted_sum = valid['Weighted_Grade'].sum()
-        gwa = weighted_sum / total_units if total_units > 0 else 0.0
+        gwa = weighted_sum / total_units if total_units > 0 else float('nan')
         
         # Shorten semester names for cleaner graphs (Optional)
         short_sem = "1st Sem" if "FIRST" in sem else "2nd Sem" if "SECOND" in sem else "Midsem"
@@ -59,7 +59,7 @@ def calculate_gwa(df):
     valid_all = df[df['Is_Included']]
     total_units_cum = valid_all['Units_Calc'].sum()
     weighted_sum_cum = valid_all['Weighted_Grade'].sum()
-    overall_gwa = weighted_sum_cum / total_units_cum if total_units_cum > 0 else 0.0
+    overall_gwa = weighted_sum_cum / total_units_cum if total_units_cum > 0 else float('nan')
 
     return df, df_sem, overall_gwa
 
@@ -83,8 +83,8 @@ with st.expander("ℹ️ How to save and upload your CSRS.html?"):
     spacer1, center_col, spacer2 = st.columns([1, 2, 1])
         
     with center_col:
-        # Putting use_container_width=True makes it fill the center column perfectly
-        st.image("tutorial.gif", caption="Visual Guide", use_column_width=True)
+        # width='stretch' makes it fill the center column perfectly
+        st.image("assets/tutorial.gif", caption="Visual Guide", width='stretch')
 
 uploaded_file = st.file_uploader("Choose your HTML file", type="html")
 
@@ -110,12 +110,13 @@ if uploaded_file is not None:
             # Metrics
             col1, col2, col3 = st.columns(3)
             with col1:
-                st.metric(label="Cumulative GWA", value=f"{overall_gwa:.4f}")
+                st.metric(label="Cumulative GWA", value="No grades yet" if pd.isna(overall_gwa) else f"{overall_gwa:.4f}")
             with col2:
                 total_units = processed_df[processed_df['Is_Included']]['Units_Calc'].sum()
                 st.metric(label="Total Academic Units", value=f"{total_units}")
             with col3:
-                if overall_gwa <= 1.20: status = "Summa Cum Laude Standing"
+                if pd.isna(overall_gwa): status = "Not yet available"
+                elif overall_gwa <= 1.20: status = "Summa Cum Laude Standing"
                 elif overall_gwa <= 1.45: status = "Magna Cum Laude Standing"
                 elif overall_gwa <= 1.75: status = "Cum Laude Standing"
                 else: status = "Good Standing"
@@ -143,15 +144,21 @@ if uploaded_file is not None:
             #    Let's stick to your request: "lowest y axis value be flat one".
             #    This means we set the domain to start specifically at 1.0.
             
-            chart = alt.Chart(sem_df).mark_line(point=True, strokeWidth=3).encode(
-                x=alt.X('Term',sort=None, axis=alt.Axis(labelAngle=0, title="Semester")), # labelAngle=0 forces horizontal
-                y=alt.Y('GWA', scale=alt.Scale(domain=[1.0, 3.0]), axis=alt.Axis(title="GWA")), # Lock axis 1.0 to 3.0
-                tooltip=['Term', 'GWA', 'Units']
-            ).properties(
-                height=350
-            ).interactive() # Allows zooming/panning
+            # Terms with no graded units have no GWA, so they are left off the chart
+            graded_df = sem_df.dropna(subset=['GWA'])
 
-            st.altair_chart(chart, use_container_width=True)
+            if graded_df.empty:
+                st.info("No grades yet to plot.")
+            else:
+                chart = alt.Chart(graded_df).mark_line(point=True, strokeWidth=3).encode(
+                    x=alt.X('Term',sort=None, axis=alt.Axis(labelAngle=0, title="Semester")), # labelAngle=0 forces horizontal
+                    y=alt.Y('GWA', scale=alt.Scale(domain=[1.0, 3.0]), axis=alt.Axis(title="GWA")), # Lock axis 1.0 to 3.0
+                    tooltip=['Term', 'GWA', 'Units']
+                ).properties(
+                    height=350
+                ).interactive() # Allows zooming/panning
+
+                st.altair_chart(chart, width='stretch')
             # ------------------------------
 
             # Detailed Tables
@@ -159,12 +166,12 @@ if uploaded_file is not None:
             
             with col_left:
                 st.subheader("Semestral Summary")
-                st.dataframe(sem_df[['Term', 'GWA', 'Units']].style.format({"GWA": "{:.4f}"}), hide_index=True)
+                st.dataframe(sem_df[['Term', 'GWA', 'Units']].style.format({"GWA": "{:.4f}"}, na_rep="No grades yet"), hide_index=True)
 
             with col_right:
                 st.subheader("Full Grade History")
                 display_cols = ['Course', 'Grade', 'Units', 'Year', 'Semester']
-                st.dataframe(processed_df[display_cols], hide_index=True, use_container_width=True)
+                st.dataframe(processed_df[display_cols], hide_index=True, width='stretch')
 
             st.divider()
             st.subheader("📅 Course Breakdown by Term")
@@ -178,10 +185,10 @@ if uploaded_file is not None:
                 valid = group[group['Is_Included']]
                 term_units = valid['Units_Calc'].sum()
                 term_weighted = valid['Weighted_Grade'].sum()
-                term_gwa = term_weighted / term_units if term_units > 0 else 0.0
+                term_gwa_text = f"{term_weighted / term_units:.4f}" if term_units > 0 else "No grades yet"
                 
                 # Create a clean title for the collapsible box
-                expander_title = f"{year} — {sem} | Term GWA: {term_gwa:.4f}"
+                expander_title = f"{year} — {sem} | Term GWA: {term_gwa_text}"
                 
                 # Create the expander
                 with st.expander(expander_title):
@@ -192,7 +199,7 @@ if uploaded_file is not None:
                     st.dataframe(
                         group[display_cols], 
                         hide_index=True, 
-                        use_container_width=True
+                        width='stretch'
                     )
 
     except Exception as e:
