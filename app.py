@@ -135,9 +135,14 @@ if uploaded_file is not None:
                     graded_terms = sem_df.dropna(subset=['GWA'])
                     st.markdown(f"**Terms with grades:** {len(graded_terms)}")
                     st.markdown(f"**Courses counted:** {int(processed_df['Is_Included'].sum())}")
-                    if not graded_terms.empty:
-                        best = graded_terms.loc[graded_terms['GWA'].idxmin()]
+                    # Underload and midsem terms (under 18 units) are not compared
+                    full_terms = graded_terms[graded_terms['Units'] >= 18]
+                    if not full_terms.empty:
+                        best = full_terms.loc[full_terms['GWA'].idxmin()]
                         st.markdown(f"**Best term:** {best['Term']}, {best['GWA']:.4f}")
+                    else:
+                        st.markdown("**Best term:** No term with 18 units yet")
+                    st.caption("Best term only compares terms with at least 18 counted units.")
 
                     st.subheader("Jump to")
                     st.markdown(
