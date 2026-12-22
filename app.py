@@ -4,6 +4,9 @@ import altair as alt  # <--- Added Altair for better charts
 from bs4 import BeautifulSoup
 
 # --- 1. PROCESSING ENGINE (Same as before) ---
+# PE and NSTP courses are left out of the GWA
+EXCLUDED_COURSES = r'^(?:PE|NSTP)(?![A-Za-z])'
+
 def parse_csrs_file(uploaded_file):
     soup = BeautifulSoup(uploaded_file, 'lxml')
     student_info = {}
@@ -32,7 +35,7 @@ def parse_csrs_file(uploaded_file):
 def calculate_gwa(df):
     df['Units_Calc'] = pd.to_numeric(df['Units'], errors='coerce')
     df['Grade_Calc'] = pd.to_numeric(df['Grade'], errors='coerce')
-    df['Is_Included'] = ~df['Course'].str.contains(r'^(?:PE|NSTP)(?![A-Za-z])', case=False, regex=True) & df['Grade_Calc'].notna()
+    df['Is_Included'] = ~df['Course'].str.contains(EXCLUDED_COURSES, case=False, regex=True) & df['Grade_Calc'].notna()
     df['Weighted_Grade'] = df['Grade_Calc'] * df['Units_Calc']
 
     sem_groups = df.groupby(['Year', 'Semester'], sort=False)
@@ -97,15 +100,16 @@ if uploaded_file is not None:
         else:
             processed_df, sem_df, overall_gwa = calculate_gwa(raw_df)
 
-            # Sidebar
-            with st.sidebar:
-                st.header("Student Profile")
-                if info:
-                    st.text(f"Name: {info.get('Name', 'N/A')}")
-                    st.text(f"Student #: {info.get('Student Number', 'N/A')}")
-                    st.text(f"Program: {info.get('Program', 'N/A')}")
-                st.divider()
-                st.write("Developed with Streamlit")
+            # Sidebar, which can be hidden with the switch
+            if not st.toggle("Hide student profile sidebar"):
+                with st.sidebar:
+                    st.header("Student Profile")
+                    if info:
+                        st.text(f"Name: {info.get('Name', 'N/A')}")
+                        st.text(f"Student #: {info.get('Student Number', 'N/A')}")
+                        st.text(f"Program: {info.get('Program', 'N/A')}")
+                    st.divider()
+                    st.write("Developed with Streamlit")
 
             # Metrics
             col1, col2, col3 = st.columns(3)
@@ -176,6 +180,7 @@ if uploaded_file is not None:
             st.divider()
             st.subheader("📅 Course Breakdown by Term")
             st.markdown("Expand each semester to see the specific subjects and your term GWA.")
+            st.info("Highlighted rows are not counted in the GWA. As well as courses without a numeric grade (INC, DRP or etc.)")
 
             # We use groupby to loop through every unique Year + Semester combo
             # sort=False ensures it keeps the chronological order from the original HTML
@@ -194,10 +199,17 @@ if uploaded_file is not None:
                 with st.expander(expander_title):
                     # We only show the relevant columns so it fits nicely
                     display_cols = ['Course', 'Grade', 'Units']
+
+                    # Highlight the rows that are not counted in the GWA
+                    not_counted = ~group['Is_Included']
+                    term_table = group[display_cols].style.apply(
+                        lambda row: ['background-color: rgba(255, 165, 0, 0.25)' if not_counted[row.name] else ''] * len(row),
+                        axis=1
+                    )
                     
                     # Display the dataframe inside the expander
                     st.dataframe(
-                        group[display_cols], 
+                        term_table, 
                         hide_index=True, 
                         width='stretch'
                     )
