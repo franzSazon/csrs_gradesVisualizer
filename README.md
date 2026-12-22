@@ -33,7 +33,7 @@ Please treat the result as an estimate and confirm your official GWA and honor s
 
 ## Your data
 
-You upload the file to an app hosted on Streamlit, where it is processed to show your results. The app's code does not save the file or send it to another service.
+The app's code does not save your file or collect your information. Your file is read in memory on Streamlit's servers, and it is cleared when you remove it or close the tab. Streamlit, which hosts the app, may keep its own visitor statistics.
 
 ## Run it locally
 

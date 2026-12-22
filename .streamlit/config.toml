@@ -1,0 +1,3 @@
+# Turn off Streamlit usage statistics
+[browser]
+gatherUsageStats = false

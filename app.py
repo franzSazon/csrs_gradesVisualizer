@@ -108,6 +108,12 @@ with st.expander("ℹ️ How to save and upload your CSRS.html?"):
         # width='stretch' makes it fill the center column perfectly
         st.image("assets/tutorial.gif", caption="Visual Guide", width='stretch')
 
+st.success(
+    "🔒 **This app does not save your file or collect your information.** "
+    "Your file is read in memory on Streamlit's servers, and it is cleared when you remove it or close the tab. "
+    "Streamlit, which hosts the app, may keep its own visitor statistics."
+)
+
 uploaded_file = st.file_uploader("Choose your HTML file", type="html")
 
 if uploaded_file is not None:
